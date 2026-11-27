@@ -39,14 +39,16 @@ lemma toVector_ofVector {n} (V : Vector Bool n) : (ofVector V).toVector = V := b
 end Model
 namespace BDD
 
-lemma nvars_prop_max {n} {φ ψ : BDD n} : max φ.bdd.nvars ψ.bdd.nvars = n :=
-  by simp only [φ.nvars_prop, ψ.nvars_prop, max_self]
-
-def models {n} (φ : BDD n) : Models n :=
+public def models {n} (φ : BDD n) : Models n :=
   { M | φ.bdd[M.toVector]'(le_of_eq φ.nvars_prop) }
 
 lemma mem_models {n} {φ : BDD n} {M} :
     M ∈ φ.models ↔ φ.bdd[M.toVector]'(le_of_eq φ.nvars_prop) := by rfl
+
+public class ToBDD n R [F : Formula n R] where
+  toBDD : R → BDD n
+
+  models_toBDD φ : (toBDD φ).models = F.models φ
 
 def top_bdd (n : ℕ) : _root_.BDD :=
   (BDD.const true).lift (BDD.const_nvars ▸ n.zero_le)
@@ -421,6 +423,21 @@ public instance {n} : Rename n (BDD n) where
     congr 2
     ext i
     simp only [Model.rename_iff, decide_eq_decide]
+
+@[no_expose]
+instance {n} : ToBDD n (BDD n) where
+
+  toBDD := id
+
+  models_toBDD φ := by simp only [id_eq, Formula.models]
+
+@[no_expose]
+instance {n} : ToCNF n (BDD n) where
+
+  toCNF := sorry
+
+  models_toCNF := sorry
+
 
 public def parseBDD {n} (h : IO.FS.Handle) :
     IO { B : BDD (2 * n) // (instFormula.vars B).IsUnprimed } := do
