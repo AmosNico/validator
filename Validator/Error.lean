@@ -1,10 +1,10 @@
 module
 
+public import ParseIt.Input
+public import Validator.StateSetFormalism.StateSetFormalism
+
 import Mathlib.Data.Nat.Notation
 import Mathlib.Data.String.Defs
-
-public import Parser
-public import Validator.StateSetFormalism.StateSetFormalism
 
 namespace Validator
 
@@ -12,20 +12,22 @@ namespace Validator
 This file implements error handling for the parsers and the validator.
 -/
 
-/--
-Get the line, line number and position in the line of the position `p` in `s`.
-Panicks if `p` is not a valid position in `s`.
--/
-def positionInfo (s : String) (p : String.Pos.Raw) : String × ℕ × ℕ :=
-  if h : p.IsValid s then
-    let pos : s.Pos := ⟨p, h⟩
-    let startPos := (String.Pos.revFind? pos '\n' >>= String.Pos.next?).getD s.startPos
-    let endPos := String.Pos.find pos '\n'
-    let line_nb := (s.sliceTo pos).lines.length
-    let offset := (s.extract startPos pos).positions.length
-    (s.extract startPos endPos, line_nb, offset)
-  else
-    unreachable!
+/-- Line number, column, and text of the line that contains position `pos`. -/
+def lineInfo (s : String.Slice) (pos : String.Pos.Raw) : Nat × Nat × String :=
+  let pos := s.pos! pos
+  -- lines before `pos` in reverse order
+  -- TODO : there is currently a bug in `revSplit`, check whether it has been fixed.
+  -- https://github.com/leanprover/lean4/issues/16305
+  let before := (s.sliceTo pos).revSplit '\n'
+  -- lines after `pos`
+  let after := (s.sliceFrom pos).split '\n'
+  let lineNo := before.length
+  -- first part of the current line
+  let pre := before.first?.getD ""
+  let col := pre.positions.length
+  -- last part of the current line
+  let post := after.first?.getD ""
+  (lineNo, col, pre.toString ++ post.toString)
 
 public inductive IndexType
   | Action
@@ -70,18 +72,18 @@ public inductive Error
   /-- An error occured while parsing the given bdd file. -/
   | bddError (path : System.FilePath) (e : IO.Error)
   /-- An unexpected character was found at the given position while parsing the string `s`. -/
-  | parseUnexpected (s : String) (pos : String.Pos.Raw)
+  | parseUnexpected (s : String.Slice) (pos : String.Pos.Raw)
   /--
   Add an error message to the error `e`, with the possibility of specifiying the position in case
   of a parsing error.
   -/
-  | addMessage (e : Error) (pos : Option (String × String.Pos.Raw)) (msg : String)
+  | addMessage (e : Error) (pos : Option (String.Slice × String.Pos.Raw)) (msg : String)
 
 namespace Error
 
-public instance : Parser.Error Error String.Slice Char where
-  unexpected s p _ := Error.parseUnexpected s.str p
-  addMessage e s p msg := Error.addMessage e (s.str, p) msg
+public instance : ParseIt.Error Error ParseIt.CharIterator Char where
+  unexpected it _ := .parseUnexpected it.internalState.slice it.internalState.pos.offset
+  addMessage e it m := .addMessage e (some (it.internalState.slice, it.internalState.pos.offset)) m
 
 /-- Format the given error. -/
 def format : Error →  Std.Format
@@ -101,11 +103,11 @@ def format : Error →  Std.Format
   | noUnsolvability => "The certificate does not prove unsolvability."
   | bddError path e => f!"An error occured while parsing the bdds in the file {path}:\n{e}"
   | parseUnexpected s pos =>
-    let ⟨line, k, offset⟩ := positionInfo s pos
-    f!"Unexpect character on line {k}:\n{line}\n{String.replicate (offset - 1) ' '}^\n"
+    let ⟨k, offset, line⟩ := lineInfo s pos
+    f!"Unexpect character on line {k}:\n{line}\n{String.replicate offset ' '}^\n"
   | addMessage e none msg => msg ++ .indentD e.format
   | addMessage e (some (s, pos)) msg =>
-    let ⟨_, n, k⟩ := positionInfo s pos
+    let ⟨n, k, _⟩ := lineInfo s pos
     f!"{msg} (line {n}, pos {k})" ++ .indentD e.format
 
 @[no_expose]
