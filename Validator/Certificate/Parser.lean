@@ -1,18 +1,20 @@
 module
 
-import Validator.Error
 public import Validator.Certificate.Certificate
+
+import ParseIt.Char
+import Validator.Error
 
 /-! # Parser for Certificates
 This file contains a parser for parsing certificates for the proof system.
 -/
 
-open Parser STRIPS Validator Knowledge
+open ParseIt STRIPS Validator Knowledge
   DeadKnowledge UnsolvableKnowledge ActionSubsetKnowledge StateSubsetKnowledge
 
-namespace Parser
+namespace ParseIt
 
-variable {ε σ τ : Type _} [Parser.Stream σ τ] [Parser.Error ε σ τ] {m} [Monad m]
+variable {ε σ τ : Type u} [Std.Iterator σ Id τ] [ParseIt.Error ε σ τ] {m} [Monad m]
 
 /--
 For each tuple `(p, p')` in `ps`, try the parser `p` in order (with backtracking) until one
@@ -21,11 +23,11 @@ succeeds. Then run the corresponding parser `p'` and return its result.
 def cases {α β} : (ps : List (ParserT ε σ τ m β × ParserT ε σ τ m α)) → ParserT ε σ τ m α
   | [] => throwUnexpected
   | (p, p') :: ps => do
-    match ← eoption p with
+    match ← tryCatch (Sum.inl <$> p) (fun e => pure (.inr e)) with
     | .inl _ => return ← p'
     | .inr _ => cases ps
 
-end Parser
+end ParseIt
 
 namespace Validator.Certificate
 
@@ -44,41 +46,41 @@ The certificate parser uses the `IO` monad to read files containing Bdds,
 and the state monad with a `BddManager` to store them.
 -/
 abbrev Parser {n} (pt : PlanningTask n) :=
-  ParserT Error String.Slice Char (StateT (BddManager pt) IO)
+  ParserT Error ParseIt.CharIterator Char (StateT (BddManager pt) IO)
 
 variable {n} {pt : PlanningTask n}
 
 def dropSpaces : Parser pt Unit :=
-  Parser.dropMany (Parser.Char.char ' ')
+  dropMany (Char.char ' ')
 
 def dropSpaces1 : Parser pt Unit :=
-  Parser.dropMany1 (Parser.Char.char ' ')
+  dropMany1 (Char.char ' ')
 
 -- TODO : check whether allowing semicoloms makes sense
 def dropEol : Parser pt Unit :=
-  dropSpaces <* Parser.optional (Parser.Char.char ';') <* Parser.Char.eol
+  dropSpaces <* ParseIt.optional (Char.char ';') <* Char.eol
 
 def dropString (s : String) : Parser pt Unit :=
-  Parser.Char.chars s *> dropSpaces
+  Char.string s *> dropSpaces
 
 -- TODO : rename
 def readLine {α} (s : String) (p : Parser pt α) : Parser pt α :=
   dropString s *> p <* dropEol
 
 def dropLine : Parser pt Unit :=
-  Parser.dropUntil Parser.Char.eol Parser.anyToken *> pure ()
+  dropUntil Char.eol anyToken *> pure ()
 
 def parseWord : Parser pt String := do
-  let stop : Parser pt Unit := dropSpaces1 <|> (Parser.lookAhead Parser.Char.eol *> pure ())
-  let ⟨⟨l⟩, _⟩ ← Parser.takeUntil stop Parser.anyToken
+  let stop : Parser pt Unit := dropSpaces1 <|> (lookAhead Char.eol *> pure ())
+  let ⟨⟨l⟩, _⟩ ← takeUntil stop anyToken
   return String.ofList l
 
 def parseNat : Parser pt ℕ :=
-  Parser.Char.ASCII.parseNat <* dropSpaces
+  Char.ASCII.parseNat <* dropSpaces
 
 def parseListNat : Parser pt (List ℕ) := do
   let n ← parseNat
-  let ⟨l⟩ ← Parser.take n parseNat
+  let ⟨l⟩ ← take n parseNat
   return l
 
 /--
@@ -162,16 +164,16 @@ def parsePosLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } := do
   -- Immediately make the variables unprimed.
   if h : 0 < i && i < n + 1
   then return ⟨⟨⟨2 * (i - 1), by grind⟩, true⟩, by grind⟩
-  else Parser.throwUnexpected
+  else ParseIt.throwUnexpected
 
 def parseNegLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } := do
   let i ← dropString "-" *> parseNat
   if h : 0 < i && i < n + 1
   then return ⟨⟨⟨2 * (i - 1), by grind⟩, false⟩, by grind⟩
-  else Parser.throwUnexpected
+  else ParseIt.throwUnexpected
 
 def parseLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } :=
-  Parser.withErrorMessage "Parsing a literal."
+  ParseIt.withErrorMessage "Parsing a literal."
     (parsePosLiteral <|> parseNegLiteral)
 
 def parseClause : Parser pt { γ : Clause (2 * n) // γ.vars.IsUnprimed } := do
@@ -179,7 +181,7 @@ def parseClause : Parser pt { γ : Clause (2 * n) // γ.vars.IsUnprimed } := do
   return ⟨γ.toList, by simp [VarSet.IsUnprimed]; grind⟩
 
 def parseCNF : Parser pt { φ : CNF (2 * n) // φ.vars.IsUnprimed } :=
-  Parser.withErrorMessage "Parsing CNF-formula in DIMACS format" do
+  ParseIt.withErrorMessage "Parsing CNF-formula in DIMACS format" do
     dropString "p" *> dropString "cnf" *> dropString (toString n)
     let nb_clauses ← parseNat
     let as ← take nb_clauses parseClause
@@ -267,7 +269,7 @@ def parseKnowledge (idx : ℕ) : Parser pt Knowledge :=
 
 partial def parseCertificate
     (C : optParam (Certificate pt) (Certificate.mk #[] #[] #[])) : Parser pt (Certificate pt) :=
-  Parser.cases [
+  ParseIt.cases [
     (dropString "a", do
       let A ← parseActionSetExpr C.actions.size
       parseCertificate {C with actions := C.actions.push A}),
@@ -279,7 +281,7 @@ partial def parseCertificate
       parseCertificate {C with knowledge := C.knowledge.push K}),
     (dropString "#", dropLine *> parseCertificate C),
     (dropEol, parseCertificate C),
-    (Parser.endOfInput, return C)
+    (ParseIt.endOfInput, return C)
   ]
 
 /--
@@ -355,10 +357,10 @@ public def parse {n} (pt : PlanningTask n) (path : System.FilePath) : IO (Certif
   let content ← IO.FS.readFile path
   let some dir := path.parent | unreachable!
   let M := BddManager.mk dir ∅
-  let p := Parser.withErrorMessage s!"The certificate at \"{path}\" is not valid:\n"
+  let p := ParseIt.withErrorMessage s!"The certificate at \"{path}\" is not valid:\n"
     parseCertificate
-  match ← (p.run content).run M with
+  match ← (p.run <| CharIterator.ofSlice content).run M with
   | (.ok _ _ res, _) => return res
-  | (.error _ _ e, _) => throw <| IO.userError (Std.ToFormat.format e).pretty
+  | (.error e, _) => throw <| IO.userError (Std.ToFormat.format e).pretty
 
 end Validator.Certificate
