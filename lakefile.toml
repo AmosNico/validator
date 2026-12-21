@@ -12,10 +12,6 @@ name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.36.0"
 
-[[require]]
-name = "ParseIt"
-git = "https://github.com/AmosNico/lean4-parseit"
-rev = "v4.36.0"
 
 [[require]]
 name = "strips"
@@ -26,7 +22,7 @@ rev = "a90f76c433ae1acfb549265ceb79fa3c6827a360"
 name = "bdd"
 # git = "https://github.com/eshelyaron/lean4-bdd"
 git = "https://github.com/AmosNico/lean4-bdd"
-rev = "parser-v4.36.0"
+rev = "parser-v4.36.0-1"
 
 [[lean_lib]]
 name = "Validator"

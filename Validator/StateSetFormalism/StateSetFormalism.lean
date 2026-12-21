@@ -9,19 +9,7 @@ namespace Validator
 open Formula STRIPS
 open Formalism (UnprimedVariable)
 
-public inductive StateSetFormalism
-| bdd
-| horn
-| mods
-  deriving DecidableEq
-
 namespace StateSetFormalism
-
-public instance : ToString StateSetFormalism where
-  toString
-  | bdd => "BDD"
-  | horn => "Horn"
-  | mods => "MODS"
 
 public abbrev type {n} (_ : PlanningTask n) : StateSetFormalism → Type
   | bdd => BDD (2 * n)

@@ -1,7 +1,7 @@
 module
 
+public import Bdd.Parser
 public import ParseIt.Input
-public import Validator.StateSetFormalism.StateSetFormalism
 
 import Mathlib.Data.Nat.Notation
 import Mathlib.Data.String.Defs
@@ -44,6 +44,18 @@ public instance : ToString IndexType where
   | .Knowledge => "knowledge"
   | .Bdd => "bdd"
 
+public inductive StateSetFormalism
+| bdd
+| horn
+| mods
+  deriving DecidableEq
+
+public instance : ToString StateSetFormalism where
+  toString
+  | .bdd => "BDD"
+  | .horn => "Horn"
+  | .mods => "MODS"
+
 /-- The type of errors used in the certificate parser and checker. -/
 public inductive Error
   /-- The certificate is invalid because there is no identifier `Eᵢ` for type `T`. -/
@@ -69,8 +81,14 @@ public inductive Error
   | unsupportedB4 (R R' : StateSetFormalism)
   /- The certificate did not claim unsolvability of the planning task. -/
   | noUnsolvability
-  /-- An error occured while parsing the given bdd file. -/
-  | bddError (path : System.FilePath) (e : IO.Error)
+  /-- An error occured while parsing a bdd file. -/
+  | bddError (e : BddParser.ParserError)
+  /-- The parsed bdd has the wrong number of variables -/
+  | incorrectBddVars (expected found : ℕ)
+  /-- The variable ordering given in a bdd-file is not supported. -/
+  | unsupportedVariableOrder {n} (vars : Vector (Fin n) n)
+  /-- The certificate referred to a bdd file that is unknown to the checker -/
+  | unknownBddFile (path : System.FilePath)
   /-- An unexpected character was found at the given position while parsing the string `s`. -/
   | parseUnexpected (s : String.Slice) (pos : String.Pos.Raw)
   /--
@@ -101,7 +119,15 @@ def format : Error →  Std.Format
     f!"The rule B4 is not supported when the left-hand-side is a {R1}-formula and\
       the right-hand-side is a {R2}-formula."
   | noUnsolvability => "The certificate does not prove unsolvability."
-  | bddError path e => f!"An error occured while parsing the bdds in the file {path}:\n{e}"
+  | bddError e => f!"An error occured while parsing the bdds:\n{e}"
+  | incorrectBddVars expected found =>
+    f!"The parsed bdd is expected to have {expected} variables, but it has {found}."
+  | unsupportedVariableOrder vars =>
+    f!"The variable ordering in the bdd file is {vars}, \
+      but currently only 0...{vars.size - 1} is supported."
+  | unknownBddFile path =>
+    f!"The checker referred to bdds in the file {path}, \
+      but the file is not known to the checker."
   | parseUnexpected s pos =>
     let ⟨k, offset, line⟩ := lineInfo s pos
     f!"Unexpect character on line {k}:\n{line}\n{String.replicate offset ' '}^\n"

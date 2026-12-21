@@ -14,71 +14,92 @@ open ParseIt STRIPS Validator Knowledge
 
 namespace ParseIt
 
-variable {ε σ τ : Type u} [Std.Iterator σ Id τ] [ParseIt.Error ε σ τ] {m} [Monad m]
+variable {ε ι τ : Type u} [Std.Iterator ι Id τ] [ParseIt.Error ε ι τ] {m} [Monad m]
 
 /--
 For each tuple `(p, p')` in `ps`, try the parser `p` in order (with backtracking) until one
 succeeds. Then run the corresponding parser `p'` and return its result.
 -/
-def cases {α β} : (ps : List (ParserT ε σ τ m β × ParserT ε σ τ m α)) → ParserT ε σ τ m α
+def cases {α β} : (ps : List (ParserT ε ι τ m β × ParserT ε ι τ m α)) → ParserT ε ι τ m α
   | [] => throwUnexpected
   | (p, p') :: ps => do
     match ← tryCatch (Sum.inl <$> p) (fun e => pure (.inr e)) with
     | .inl _ => return ← p'
     | .inr _ => cases ps
 
+/--
+`sepNoEndByN p sep` parses `n` occurrences of `p`, separated `sep` but without a trailing
+`sep`, returns the vector of values returned by `p`.
+-/
+@[inline]
+def sepNoEndByN {β α} (n : ℕ) (sep : ParserT ε ι τ m β) (p : ParserT ε ι τ m α) :
+    ParserT ε ι τ m (Vector α n) :=
+  Vector.ofFnM (fun i ↦ if i.val = 0 then p else sep *> p)
+
+def liftParser {ε' α} (f : ε → ε') (p : Parser ε ι τ α) : ParserT ε' ι τ m α :=
+  fun s ↦ match p.run s with
+  | .ok rest progress value => pure <| .ok rest progress value
+  | .error e => pure <| .error <| f e
+
 end ParseIt
 
 namespace Validator.Certificate
 
-/--
-The certificates allow for storing multiple BDDs in one file, and the name of the file is not known
-in advance. To avoid that the same file is read multiple times, the file is read the first time
-it is mentioned, and all BDDs in the file are stored. A `BddManager` keeps track of all Bdds read
-so far.
--/
-structure BddManager {n} (pt : PlanningTask n) where
-  dir : System.FilePath
-  bdds : Std.HashMap System.FilePath (Array (StateSetExpr pt))
+public structure BddManager {n} (pt : PlanningTask n) where
+  private bdds : Std.HashMap System.FilePath (Array (StateSetExpr pt))
+
+public def BddManager.get? {n} {pt : PlanningTask n} (M : BddManager pt)
+    (path : System.FilePath) (id : ℕ) : Except Error (StateSetExpr pt) := do
+  let some bdds := M.bdds[path]?
+    | throw <| .unknownBddFile path
+  let some B := bdds[id]?
+    | throw <| .invalidId .Bdd id
+  return B
 
 /--
 The certificate parser uses the `IO` monad to read files containing Bdds,
 and the state monad with a `BddManager` to store them.
 -/
-abbrev Parser {n} (pt : PlanningTask n) :=
-  ParserT Error ParseIt.CharIterator Char (StateT (BddManager pt) IO)
+abbrev Parser := ParseIt.Parser Error ParseIt.CharIterator Char
 
 variable {n} {pt : PlanningTask n}
 
-def dropSpaces : Parser pt Unit :=
+def dropSpaces : Parser Unit :=
   dropMany (Char.char ' ')
 
-def dropSpaces1 : Parser pt Unit :=
+def dropSpaces1 : Parser Unit :=
   dropMany1 (Char.char ' ')
 
 -- TODO : check whether allowing semicoloms makes sense
-def dropEol : Parser pt Unit :=
+def dropEol : Parser Unit :=
   dropSpaces <* ParseIt.optional (Char.char ';') <* Char.eol
 
-def dropString (s : String) : Parser pt Unit :=
+def dropString (s : String) : Parser Unit :=
   Char.string s *> dropSpaces
 
 -- TODO : rename
-def readLine {α} (s : String) (p : Parser pt α) : Parser pt α :=
+def readLine {α} (s : String) (p : Parser α) : Parser α :=
   dropString s *> p <* dropEol
 
-def dropLine : Parser pt Unit :=
+def dropLine : Parser Unit :=
   dropUntil Char.eol anyToken *> pure ()
 
-def parseWord : Parser pt String := do
-  let stop : Parser pt Unit := dropSpaces1 <|> (lookAhead Char.eol *> pure ())
+def parseWord : Parser String := do
+  let stop : Parser Unit := dropSpaces1 <|> (lookAhead Char.eol *> pure ())
   let ⟨⟨l⟩, _⟩ ← takeUntil stop anyToken
   return String.ofList l
 
-def parseNat : Parser pt ℕ :=
-  Char.ASCII.parseNat <* dropSpaces
+def parseNat : Parser ℕ :=
+  Char.ASCII.parseNat
 
-def parseListNat : Parser pt (List ℕ) := do
+def parseFin (n : ℕ) : Parser (Fin n) := do
+  let i ← Char.ASCII.parseNat
+  if h : i < n then
+    return ⟨i, h⟩
+  else
+    throwUnexpectedWithMessage none s!"Expected a natural number less than {n}."
+
+def parseListNat : Parser (List ℕ) := do
   let n ← parseNat
   let ⟨l⟩ ← take n parseNat
   return l
@@ -87,78 +108,55 @@ def parseListNat : Parser pt (List ℕ) := do
 For each of the pairs `(s, p)` in `ps`, try to parse the string `s`. If it succeeds,
 run the parser `p`, otherwise proceed with the next pair in the list.
 -/
-def parseCases {α} (ps : List (String × Parser pt α)) : Parser pt α :=
+def parseCases {α} (ps : List (String × Parser α)) : Parser α :=
   cases <| ps.map fun ⟨s, p⟩ ↦ (dropString s, p)
 
-instance {α p} : Coe (Result α p) (Parser pt { a : α // p a }) where
+instance {α p} : Coe (Result α p) (Parser { a : α // p a }) where
   coe
   | .ok a => pure a
   | .error e => throw e
 
-def parseActionSetExpr (idx : ℕ) : Parser pt ActionSetExpr :=
+def parseActionSetExpr (idx : ℕ) : Parser ActionSetExpr :=
   readLine (toString idx) <| parseCases [
     ("b", return ActionSetExpr.enum (← parseListNat)),
     ("u", return ActionSetExpr.union (← parseNat) (← parseNat)),
     ("a", return ActionSetExpr.all)
   ]
 
-def parseConstStateSetExpr : Parser pt (StateSetExpr pt) :=
+def parseConstStateSetExpr : Parser (StateSetExpr pt) :=
   parseCases [
     ("e", return StateSetExpr.empty),
     ("i", return StateSetExpr.init),
     ("g", return StateSetExpr.goal)
   ]
 
-def String.toFin? (n : ℕ) (s : String) : Option (Fin n) := do
-  let i ← s.toNat?
-  if h : i < n then some ⟨i, h⟩ else none
+def parseBDD {n} (pt : PlanningTask n) : Parser (StateSetExpr pt) := do
+  let B ← liftParser Error.bddError BddParser.parseBdd'
+  let B ← liftExcept <| BDD.init n B
+  return StateSetExpr.bdd B
 
-def parseBddFile (path : System.FilePath) : IO (Array (StateSetExpr pt)) := do
-  let h ← IO.FS.Handle.mk path .read
+def parseBDDs : Parser (Array (StateSetExpr pt)) := do
   -- First line contains the variable ordering. For now it is assumed to be 0, ..., n - 1
-  let l ← h.getLine
-  let some as := (l.trimAscii.split " ").toStringArray.mapM (String.toFin? n)
-    | throw <| IO.userError s!"expected a variable ordering, but found \"{l}\""
-  if as == Array.finRange n then
-    let mut bdds : Array (StateSetExpr pt) := #[]
-    while True do
-      let l ← h.getLine
-      if l.trimAscii == s!"{bdds.size}" then
-        let ⟨B, h1⟩ ← BDD.parseBDD (n := n) h
-        bdds := bdds.push (StateSetExpr.bdd ⟨B, h1⟩)
-      else
-        break
-    return bdds
-  else
-    throw <| IO.userError s!"The variable order is currently expected to be 0,...,{n}"
+  let varOrder ← sepNoEndByN n dropSpaces1 (parseFin n)
+  if varOrder ≠ Vector.finRange n then
+    throw <| .unsupportedVariableOrder varOrder
+  let ⟨Bs, _⟩ ← takeUntil endOfInput (parseBDD pt)
+  return Bs
 
-def catchIO {α} (act : IO α) : IO (α ⊕ IO.Error) := do
-  try
-    .inl <$> act
-  catch e =>
-    return .inr e
+public def parseBddFile (path : System.FilePath) : IO (BddManager pt) := do
+  let content ← IO.FS.readFile path
+  let p := ParseIt.withErrorMessage s!"The certificate at \"{path}\" is not valid:\n" <|
+    parseBDDs
+  match p.run <| CharIterator.ofSlice content with
+  | .ok _ _ res => return ⟨{(path, res)}⟩
+  | .error e => throw <| IO.userError (Std.ToFormat.format e).pretty
 
-def getBDD (path : System.FilePath) (id : ℕ) :
-    Parser pt (StateSetExpr pt) := do
-  let M ← get
-  match M.bdds[path]? with
-  | some bdds => do
-    let some B := bdds[id]? | throw <| .invalidId .Bdd id
-    return B
-  | none => do
-    match ← catchIO (parseBddFile (M.dir / path)) with
-    | .inl bdds =>
-      set { M with bdds := M.bdds.insert path bdds }
-      let some B := bdds[id]? | throw <| .invalidId .Bdd id
-      return B
-    | .inr e => throw <| .bddError path e
-
-def parseBdd : Parser pt (StateSetExpr pt) := do
-  let path ← parseWord
+def parseBdd (M : BddManager pt) : Parser (StateSetExpr pt) := do
+  let path ← System.FilePath.mk <$> parseWord
   let idx ← parseNat
-  getBDD path idx
+  liftExcept <| M.get? path idx
 
-def parsePosLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } := do
+def parsePosLiteral : Parser { l : Literal (2 * n) // Even l.1.val } := do
   let i ← parseNat
   -- The variables in dimacs format start counting with 1, whereas we start with 0
   -- Immediately make the variables unprimed.
@@ -166,28 +164,28 @@ def parsePosLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } := do
   then return ⟨⟨⟨2 * (i - 1), by grind⟩, true⟩, by grind⟩
   else ParseIt.throwUnexpected
 
-def parseNegLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } := do
+def parseNegLiteral : Parser { l : Literal (2 * n) // Even l.1.val } := do
   let i ← dropString "-" *> parseNat
   if h : 0 < i && i < n + 1
   then return ⟨⟨⟨2 * (i - 1), by grind⟩, false⟩, by grind⟩
   else ParseIt.throwUnexpected
 
-def parseLiteral : Parser pt { l : Literal (2 * n) // Even l.1.val } :=
+def parseLiteral : Parser { l : Literal (2 * n) // Even l.1.val } :=
   ParseIt.withErrorMessage "Parsing a literal."
     (parsePosLiteral <|> parseNegLiteral)
 
-def parseClause : Parser pt { γ : Clause (2 * n) // γ.vars.IsUnprimed } := do
+def parseClause : Parser { γ : Clause (2 * n) // γ.vars.IsUnprimed } := do
   let ⟨γ, ()⟩ ← takeUntil (dropString "0") parseLiteral
-  return ⟨γ.toList, by simp [VarSet.IsUnprimed]; grind⟩
+  return ⟨γ.unattach.toList, by simp [VarSet.IsUnprimed]; grind⟩
 
-def parseCNF : Parser pt { φ : CNF (2 * n) // φ.vars.IsUnprimed } :=
+def parseCNF : Parser { φ : CNF (2 * n) // φ.vars.IsUnprimed } :=
   ParseIt.withErrorMessage "Parsing CNF-formula in DIMACS format" do
     dropString "p" *> dropString "cnf" *> dropString (toString n)
     let nb_clauses ← parseNat
     let as ← take nb_clauses parseClause
-    return ⟨as.toList, by simp [VarSet.IsUnprimed]; grind⟩
+    return ⟨as.unattach.toList, by simp [VarSet.IsUnprimed]; grind⟩
 
-def parseHorn : Parser pt (StateSetExpr pt) := do
+def parseHorn : Parser (StateSetExpr pt) := do
   let ⟨φ, h1⟩ ← parseCNF
   match h : Horn.fromCNF φ with
   | none => throwUnexpectedWithMessage none "The given CNF-formula is not a Horn-formula."
@@ -197,13 +195,13 @@ def parseHorn : Parser pt (StateSetExpr pt) := do
       simp_all only [VarSet.IsUnprimed, VarSet.subset_iff, implies_true]
     return StateSetExpr.horn ⟨ψ, h2⟩
 
-def parseMods : Parser pt (StateSetExpr pt) :=
+def parseMods : Parser (StateSetExpr pt) :=
   sorry
 
-def parseStateSetExpr (idx : ℕ) : Parser pt (StateSetExpr pt) :=
+def parseStateSetExpr (M : BddManager pt) (idx : ℕ) : Parser (StateSetExpr pt) :=
   readLine (toString idx) <| parseCases [
     ("c", parseConstStateSetExpr),
-    ("b", parseBdd),
+    ("b", parseBdd M),
     ("h", parseHorn),
     ("e", parseMods),
     ("n", return StateSetExpr.neg (← parseNat)),
@@ -213,7 +211,7 @@ def parseStateSetExpr (idx : ℕ) : Parser pt (StateSetExpr pt) :=
     ("r", return StateSetExpr.regr (← parseNat) (← parseNat)),
   ]
 
-def parseDeadKnowledge : Parser pt Knowledge := do
+def parseDeadKnowledge : Parser Knowledge := do
   let Sᵢ ← parseNat
   dead Sᵢ <$> parseCases [
     ("ed", return ED Sᵢ),
@@ -225,13 +223,13 @@ def parseDeadKnowledge : Parser pt Knowledge := do
     ("ri", return RI Sᵢ (← parseNat) (← parseNat) (← parseNat))
   ]
 
-def parseUnsolvableKnowledge : Parser pt Knowledge :=
+def parseUnsolvableKnowledge : Parser Knowledge :=
   unsolvable <$> parseCases [
     ("ci", return CI (← parseNat)),
     ("cg", return CG (← parseNat))
   ]
 
-def parseSubsetKnowledge : Parser pt  Knowledge := do
+def parseSubsetKnowledge : Parser  Knowledge := do
   let Eᵢ ← parseNat
   let E'ᵢ ← parseNat
   parseCases [
@@ -260,27 +258,27 @@ def parseSubsetKnowledge : Parser pt  Knowledge := do
     ("b5", return actionSubset Eᵢ E'ᵢ (B5 Eᵢ E'ᵢ)),
   ]
 
-def parseKnowledge (idx : ℕ) : Parser pt Knowledge :=
+def parseKnowledge (idx : ℕ) : Parser Knowledge :=
   readLine (toString idx) <| parseCases [
     ("d", parseDeadKnowledge),
     ("u", parseUnsolvableKnowledge),
     ("s", parseSubsetKnowledge)
   ]
 
-partial def parseCertificate
-    (C : optParam (Certificate pt) (Certificate.mk #[] #[] #[])) : Parser pt (Certificate pt) :=
+partial def parseCertificate (M : BddManager pt)
+    (C : optParam (Certificate pt) (Certificate.mk #[] #[] #[])) : Parser (Certificate pt) :=
   ParseIt.cases [
     (dropString "a", do
       let A ← parseActionSetExpr C.actions.size
-      parseCertificate {C with actions := C.actions.push A}),
+      parseCertificate M {C with actions := C.actions.push A}),
     (dropString "e", do
-      let S ← parseStateSetExpr C.states.size
-      parseCertificate {C with states := C.states.push S}),
+      let S ← parseStateSetExpr M C.states.size
+      parseCertificate M {C with states := C.states.push S}),
     (dropString "k", do
       let K ← parseKnowledge C.knowledge.size
-      parseCertificate {C with knowledge := C.knowledge.push K}),
-    (dropString "#", dropLine *> parseCertificate C),
-    (dropEol, parseCertificate C),
+      parseCertificate M {C with knowledge := C.knowledge.push K}),
+    (dropString "#", dropLine *> parseCertificate M C),
+    (dropEol, parseCertificate M C),
     (ParseIt.endOfInput, return C)
   ]
 
@@ -353,14 +351,13 @@ of the premises.
     k <KID> s <SID> <SID> b4                                    (basic statement 4)
     k <KID> s <AID> <AID> b5                                    (basic statement 5)
 -/
-public def parse {n} (pt : PlanningTask n) (path : System.FilePath) : IO (Certificate pt) := do
+public def parse {n} {pt : PlanningTask n} (M : BddManager pt) (path : System.FilePath) :
+    IO (Certificate pt) := do
   let content ← IO.FS.readFile path
-  let some dir := path.parent | unreachable!
-  let M := BddManager.mk dir ∅
-  let p := ParseIt.withErrorMessage s!"The certificate at \"{path}\" is not valid:\n"
-    parseCertificate
-  match ← (p.run <| CharIterator.ofSlice content).run M with
-  | (.ok _ _ res, _) => return res
-  | (.error e, _) => throw <| IO.userError (Std.ToFormat.format e).pretty
+  let p := ParseIt.withErrorMessage s!"The certificate at \"{path}\" is not valid:\n" <|
+    parseCertificate M
+  match p.run <| CharIterator.ofSlice content with
+  | .ok _ _ res => return res
+  | .error e => throw <| IO.userError (Std.ToFormat.format e).pretty
 
 end Validator.Certificate
