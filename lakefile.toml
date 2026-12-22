@@ -10,19 +10,19 @@ linter.style.header = false
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.36.0"
+rev = "v4.37.0"
 
 
 [[require]]
 name = "strips"
 git = "https://github.com/AmosNico/lean4-strips"
-rev = "a90f76c433ae1acfb549265ceb79fa3c6827a360"
+rev = "v4.37.0"
 
 [[require]]
 name = "bdd"
 # git = "https://github.com/eshelyaron/lean4-bdd"
 git = "https://github.com/AmosNico/lean4-bdd"
-rev = "parser-v4.36.0-1"
+rev = "v4.37.0"
 
 [[lean_lib]]
 name = "Validator"
