@@ -104,9 +104,14 @@ end Clause
 
 namespace CNF
 
+
+def propagate_literal {n} (φ : CNF n) (l : Literal n) : CNF n :=
+  let
+  sorry -- (φ.filter fun γ ↦ not (γ.contains l)).map (List.filter (· ≠ l.negate))
+
 -- write in terms of filterMap?
 def propagate_literal {n} (φ : CNF n) (l : Literal n) : CNF n :=
-  (φ.filter fun γ ↦ not (γ.contains l)).map (List.filter (· ≠ l.negate))
+  sorry -- (φ.filter fun γ ↦ not (γ.contains l)).map (List.filter (· ≠ l.negate))
 
 lemma length_propagate_literal {n} {φ : CNF n} {l} : (φ.propagate_literal l).length ≤ φ.length := by
   simp only [propagate_literal, List.length_map]
