@@ -578,8 +578,8 @@ lemma toPartialModel_eq_none_iff {n} {δ : Cube n} :
   | nil =>
     intro M
     have := M.models_nonempty
-    simp_all only [Set.nonempty_iff_ne_empty, ne_eq, List.foldlM_nil, Option.pure_def, reduceCtorEq,
-      models_nil, Set.univ_inter]
+    simp_all only [← Set.ne_empty_iff_nonempty, ne_eq, List.foldlM_nil, Option.pure_def,
+      reduceCtorEq, models_nil, Set.univ_inter]
   | cons l δ' ih =>
     intro M
     simp only [List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_none_iff, models_cons, ih]

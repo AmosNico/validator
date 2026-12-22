@@ -262,13 +262,10 @@ def unit_propagate {n} (φ : Horn n) (δ : Cube n) : Horn n :=
       unit_propagate φ' δ'
 termination_by φ.clauses.length + δ.length
 decreasing_by
-  simp only [List.partition_eq_filter_filter, List.length_append,
-    List.length_cons, Function.comp_def]
-  rw [← Nat.add_assoc _ _ 1, Nat.lt_add_one_iff, ← add_assoc, Nat.add_le_add_iff_right, add_comm]
-  apply Lean.Grind.Nat.le_lo
-  · apply List.length_flatten_short
-    grind only [= List.mem_filter]
-  · simp [← List.length_eq_length_filter_add, φ.clauses.length_propagate_literal]
+  suffices h : res.1.length + res.2.length ≤ φ.clauses.length by
+    grind [List.length_flatten_short]
+  simp only [res, List.partition_eq_filter_filter, Function.comp_def]
+  simp only [← List.length_eq_length_filter_add, φ.clauses.length_propagate_literal]
 
 lemma vars_unit_propagate {n} {φ : Horn n} {δ} : (φ.unit_propagate δ).vars ⊆ φ.vars ∪ δ.vars := by
   simp only [VarSet.subset_iff, VarSet.mem_union]
