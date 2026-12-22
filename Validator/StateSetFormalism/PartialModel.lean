@@ -549,11 +549,15 @@ lemma models_toCube {n} {M : PartialModel n} : M.toCube.models = M.models := by
   ext M'
   simp [toCube, foldl_cons, mem_models]
 
-def toCNF {n} (M : PartialModel n) : CNF n :=
-  M.foldl (fun φ l ↦ [l] :: φ) []
+def toCNF {n} (M : PartialModel n) : CNF n where
+  containsEmpty := false
+  unitClauses := M.toCube
+  properClauses := []
+  properClauses_prop := by grind only [← List.not_mem_nil]
 
-lemma mem_toCNF {n} {M : PartialModel n} {γ} : γ ∈ M.toCNF ↔ ∃ l ∈ M, γ = [l] := by
-  simp [toCNF, foldl_cons, mem_iff]
+lemma mem_toCNF {n} {M : PartialModel n} {γ} : γ ∈ M.toCNF.clauses ↔ ∃ l ∈ M, γ = [l] := by
+  simp [toCNF, mem_iff]
+  sorry
 
 lemma models_toCNF {n} {M : PartialModel n} : M.toCNF.models = M.models := by
   ext M'

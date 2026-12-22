@@ -151,29 +151,17 @@ public structure Horn n where
 
   private vars : VarSet n
 
-  private empty : Bool
+  private toCNF : CNF n
 
-  private unit_literals : PartialModel n
+  private horn_prop : ∀ γ ∈ toCNF.properClauses, γ.IsHorn
 
-  private clauses : CNF n
+  private subset_vars : ∀ i ∈ toCNF.vars, i ∈ vars
 
-  private horn_prop : ∀ γ ∈ clauses, γ.IsHorn
-
-  private clauses_prop : ∀ γ ∈ clauses, 2 ≤ γ.length
-
-  private subset_vars : ∀ i ∈ unit_literals.vars ∪ clauses.vars, i ∈ vars
-
-  private vars_prop : unit_literals.vars ∩ clauses.vars = ∅
+  private vars_prop : toCNF.unitClauses.vars ∩ toCNF.properClauses = ∅
 
   deriving DecidableEq
 
 namespace Horn
-
-def toCNF {n} (φ : Horn n) : CNF n :=
-  if φ.empty then
-    [[]]
-  else
-    φ.unit_literals.toCNF ++ φ.clauses
 
 def models {n} (φ : Horn n) : Models n := φ.toCNF.models
 
@@ -187,11 +175,8 @@ lemma models_eq {n} {φ : Horn n} :
 @[simps]
 def top {n} : Horn n where
   vars := ∅
-  empty := false
-  unit_literals := PartialModel.empty
-  clauses := []
+  toCNF := .empty
   horn_prop := by simp
-  clauses_prop := by simp
   subset_vars := by simp [CNF.mem_vars]
   vars_prop := by simp only [PartialModel.vars_empty, VarSet.empty_inter]
 
@@ -202,11 +187,8 @@ lemma models_top {n} : (@top n).models = Set.univ := by
 @[simps]
 def bot {n} : Horn n where
   vars := ∅
-  empty := true
-  unit_literals := PartialModel.empty
-  clauses := []
+  toCNF := CNF.empty.insert []
   horn_prop := by simp
-  clauses_prop := by simp
   subset_vars := by simp [CNF.mem_vars]
   vars_prop := by simp only [PartialModel.vars_empty, VarSet.empty_inter]
 

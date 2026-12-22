@@ -120,13 +120,16 @@ lemma Clause.models_rename {n dom} {r : Renaming dom} {γ : Clause n} :
 def Cube.rename {n} {dom : VarSet n} (r : Renaming dom) (δ : Cube n) : Cube n :=
   δ.map (Literal.rename r)
 
-def CNF.rename {n} {dom : VarSet n} (r : Renaming dom) (φ : CNF n) : CNF n :=
-  φ.map (Clause.rename r)
+def CNF.rename {n} {dom : VarSet n} (r : Renaming dom) (φ : CNF n) : CNF n where
+  containsEmpty := φ.containsEmpty
+  unitClauses := Cube.rename r φ.unitClauses
+  properClauses := φ.properClauses.map (Clause.rename r)
+  properClauses_prop := by grind [Clause.rename_eq]
 
 @[simp]
 lemma CNF.mem_rename {n dom} {r : Renaming dom} {φ : CNF n} {γ} :
-    γ ∈ (φ.rename r) ↔ ∃ γ' ∈ φ, γ = γ'.rename r := by
-  grind only [rename, List.mem_map]
+    γ ∈ (φ.rename r).clauses ↔ ∃ γ' ∈ φ.clauses, γ = γ'.rename r := by
+  sorry -- grind only [rename, List.mem_map]
 
 @[simp]
 lemma CNF.mem_vars_rename {n dom} {r : Renaming dom} {φ : CNF n} {i} :
@@ -313,8 +316,9 @@ class ToCNF n R [F : Formula n R] where
 
 namespace ToCNF
 
+-- TODO : optimize
 def disjunctionToCNF {n} {R} [Formula n R] [ToCNF n R] (l : List R) : CNF n :=
-  (l.map toCNF).multiply
+  (l.map (CNF.clauses <| toCNF ·)).multiply.foldl CNF.insert CNF.empty
 
 lemma models_disjunctionToCNF {n} {R} [F : Formula n R] [h : ToCNF n R] {φs} :
     (disjunctionToCNF φs).models = { M | ∃ φ ∈ φs, M ∈ F.models φ } := by
@@ -323,25 +327,26 @@ lemma models_disjunctionToCNF {n} {R} [F : Formula n R] [h : ToCNF n R] {φs} :
     Set.mem_ofPred_eq]
   induction φs with
   | nil => simp
-  | cons φ φs ih =>
-    constructor
+  | cons φ φs ih => sorry
+    /-constructor
     · simp
       grind
     · simp only [forall_exists_index, and_imp, List.mem_cons, exists_eq_or_imp, List.map_cons,
         List.multiply_cons, List.mem_flatMap, List.mem_map] at ⊢ ih
       intro h1 _ γ1 hγ1 γ2 hγ2 rfl
-      grind only [= List.mem_append]
+      grind only [= List.mem_append]-/
 
 /-- Transform ¬x to a DNF formula by translating x to a CNF-formula and applying De Morgans laws. -/
 def negToDNF {n} {R} [Formula n R] [h : ToCNF n R] (φ : R) : DNF n :=
-  (h.toCNF φ).map Clause.neg
+  sorry -- (h.toCNF φ).map Clause.neg
 
 lemma models_negToDNF {n} {R} [F : Formula n R] [h : ToCNF n R] {φ} :
     (negToDNF φ).models = (F.models φ)ᶜ := by
-  ext M
+  sorry
+  /-ext M
   simp only [negToDNF, DNF.mem_models, List.mem_map, exists_exists_and_eq_and, ← models_toCNF,
     Set.mem_compl_iff]
-  grind only [CNF.mem_models, !Clause.models_neg, Set.mem_compl_iff]
+  grind only [CNF.mem_models, !Clause.models_neg, Set.mem_compl_iff] -/
 
 end ToCNF
 
@@ -367,11 +372,12 @@ lemma models_conjunctionToDnF {n} {R} [F : Formula n R] [h : ToDNF n R] {φs} :
 
 /-- Transform ¬x to a CNF formula by translating x to a DNF-formula and applying De Morgans laws. -/
 def negToCNF {n} {R} [Formula n R] [h : ToDNF n R] (φ : R) : CNF n :=
-  (h.toDNF φ).map Cube.neg
+  sorry -- (h.toDNF φ).map Cube.neg
 
 lemma models_negToCNF {n} {R} [F : Formula n R] [h : ToDNF n R] {φ} :
     (negToCNF φ).models = (F.models φ)ᶜ := by
-  ext M
+  sorry
+  /-ext M
   simp only [negToCNF, CNF.mem_models, List.mem_map, forall_exists_index, and_imp,
     ← models_toDNF]
-  grind only [Set.mem_compl_iff, DNF.mem_models, !Cube.models_neg]
+  grind only [Set.mem_compl_iff, DNF.mem_models, !Cube.models_neg]-/

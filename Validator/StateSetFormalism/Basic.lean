@@ -195,52 +195,124 @@ lemma Cube.models_neg {n} {δ : Cube n} : δ.neg.models = δ.modelsᶜ := by
 /-! ## CNF -/
 
 /-- A CNF-formula is a conjunction of clauses. -/
-abbrev CNF n := List (Clause n)
+structure CNF n where
+  /-- Wheter the CNF formula contains the empty clause. -/
+  containsEmpty : Bool
+  /-- The literals that appear as unit clauses. -/
+  unitClauses : Cube n
+  /-- The clauses containing at least two literals. -/
+  properClauses : List (Clause n)
+  properClauses_prop : ∀ γ ∈ properClauses, 2 ≤ γ.length
+
+attribute [grind →] CNF.properClauses_prop
 
 namespace CNF
 
-def models {n} (φ : CNF n) : Models n :=
-  { M | ∀ γ ∈ φ, M ∈ γ.models }
+def clauses {n} (φ : CNF n) : List (Clause n) :=
+  if φ.containsEmpty then
+    [] :: φ.unitClauses.map ([·]) ++ φ.properClauses
+  else
+    φ.unitClauses.map ([·]) ++ φ.properClauses
 
-@[simp]
-lemma mem_models {n} (φ : CNF n) {M} : M ∈ φ.models ↔ ∀ γ ∈ φ, M ∈ γ.models := by
+@[simp, grind =]
+lemma empty_mem_clauses_iff {n} {φ : CNF n} : [] ∈ φ.clauses ↔ φ.containsEmpty := by
+  grind [clauses]
+
+def models {n} (φ : CNF n) : Models n :=
+  { M | ∀ γ ∈ φ.clauses, M ∈ γ.models }
+
+@[simp, grind =]
+lemma mem_models {n} (φ : CNF n) {M} : M ∈ φ.models ↔ ∀ γ ∈ φ.clauses, M ∈ γ.models := by
   simp [models]
 
-@[simp]
-lemma models_nil {n} : CNF.models ([] : CNF n) = Set.univ := by
-  simp only [models, List.not_mem_nil, IsEmpty.forall_iff, implies_true, Set.ofPred_true]
+def empty {n} : CNF n where
+  containsEmpty := false
+  unitClauses := []
+  properClauses := []
+  properClauses_prop := by grind only [← List.not_mem_nil]
 
-@[simp]
-lemma models_cons {n} (φ : CNF n) {γ} : CNF.models (γ :: φ) = γ.models ∩ φ.models := by
-  simp only [models, List.mem_cons, Clause.models, Set.mem_ofPred_eq, forall_eq_or_imp,
-    Set.inter_def]
+@[simp, grind =]
+lemma clauses_empty {n} : (@empty n).clauses = [] := by
+  grind only [empty, clauses, = List.map_nil]
 
-@[simp]
-lemma models_append {n} (φ ψ : CNF n) : (φ ++ ψ).models = φ.models ∩ ψ.models := by
-  ext M
-  simp
-  grind
+@[simp, grind =]
+lemma models_empty {n} : CNF.models (empty : CNF n) = Set.univ := by
+  grind only [models, !clauses_empty, Set.ofPred_true, List.not_mem_nil]
 
-lemma models_mem_empty {n} (φ : CNF n) (h : [] ∈ φ) : φ.models = ∅ := by
-  grind only [mem_models, = Set.mem_empty_iff_false, Clause.mem_models, ← List.not_mem_nil]
+def insert {n} (φ : CNF n) : Clause n → CNF n
+  | [] => { φ with containsEmpty := true }
+  | [l] => {φ with unitClauses := l ::  φ.unitClauses }
+  | l1 :: l2 :: ls => {φ with
+      properClauses := (l1 :: l2 :: ls) :: φ.properClauses
+      properClauses_prop := by grind
+    }
 
+@[simp, grind =]
+lemma mem_clauses_insert {n} {φ : CNF n} {γ γ'} :
+    γ ∈ (φ.insert γ').clauses ↔ γ = γ' ∨ γ ∈ φ.clauses := by
+  simp only [clauses, List.cons_append]
+  fun_cases insert <;> grind
+
+@[simp, grind =]
+lemma models_insert {n} (φ : CNF n) {γ} : CNF.models (φ.insert γ) = γ.models ∩ φ.models := by
+  grind only [= mem_models, = Set.mem_inter_iff, = mem_clauses_insert]
+
+def ofClauses {n} (φs : List (Clause n)) : CNF n :=
+  let res := φs.partition fun γ ↦ γ.length ≤ 1
+  ⟨res.fst.contains [], res.fst.flatten, res.snd, by grind⟩
+
+@[simp, grind =]
+lemma mem_clauses_ofClauses {n φs} {γ : Clause n} : γ ∈ (ofClauses φs).clauses ↔ γ ∈ φs := by
+  simp [ofClauses, clauses]
+  split
+  · sorry
+  · sorry
+
+@[simp, grind =]
+lemma mem_models_ofClauses {n φs} {M : Model n} :
+    M ∈ (ofClauses φs).models ↔ ∀ γ ∈ φs, M ∈ γ.models := by
+  grind only [mem_models, mem_clauses_ofClauses]
+
+def and {n} (φ ψ : CNF n) : CNF n where
+  containsEmpty := φ.containsEmpty || ψ.containsEmpty
+  unitClauses := φ.unitClauses ++ ψ.unitClauses
+  properClauses := φ.properClauses ++ ψ.properClauses
+  properClauses_prop := by grind only [= List.mem_append, → properClauses_prop]
+
+@[simp, grind =]
+lemma mem_clauses_and {n} {φ ψ : CNF n} {γ} :
+    γ ∈ (φ.and ψ).clauses ↔ γ ∈ φ.clauses ∨ γ ∈ ψ.clauses := by
+  grind [clauses, and]
+
+@[simp, grind =]
+lemma models_and {n} (φ ψ : CNF n) : (φ.and ψ).models = φ.models ∩ ψ.models := by
+  grind only [= mem_models, = Set.mem_inter_iff, = mem_clauses_and]
+
+lemma models_eq_of_containsEmpty {n} (φ : CNF n) (h : φ.containsEmpty) : φ.models = ∅ := by
+  sorry
+
+def map {n} (φ : CNF n) (f : Clause n → Clause n) : CNF n :=
+  ofClauses <| φ.clauses.map f
+
+-- TODO : optimize
 def vars {n} (φ : CNF n) : VarSet n :=
-  φ.foldr (fun γ V ↦ V ∪ γ.vars) ∅
+  φ.clauses.foldr (fun γ V ↦ V ∪ γ.vars) ∅
 
 @[simp]
-lemma mem_vars {n} (φ : CNF n) {i} : i ∈ φ.vars ↔ ∃ γ ∈ φ, i ∈ γ.vars := by
-  induction φ with
+lemma mem_vars {n} (φ : CNF n) {i} : i ∈ φ.vars ↔ ∃ γ ∈ φ.clauses, i ∈ γ.vars := by
+  induction h : φ.clauses with
   | nil => grind only [vars, List.foldr_nil, VarSet.mem_empty, List.not_mem_nil]
   | cons γ φ ih =>
-    grind only [vars, Clause.mem_vars, List.foldr_cons, VarSet.mem_union, List.mem_cons]
+    sorry --grind only [vars, Clause.mem_vars, List.foldr_cons, VarSet.mem_union, List.mem_cons]
 
-@[simp]
+/-@[simp]
 lemma vars_cons {n γ} {φ : CNF n} : CNF.vars (γ :: φ) = γ.vars ∪ φ.vars := by
   ext i
-  simp only [mem_vars, List.mem_cons, Clause.mem_vars, exists_eq_or_imp, VarSet.mem_union]
+  simp only [mem_vars, List.mem_cons, Clause.mem_vars, exists_eq_or_imp, VarSet.mem_union]-/
 
 @[simp]
-lemma forall_iff_subset_models {n} {φ : CNF n} {Ms} : (∀ γ ∈ φ, Ms ⊆ γ.models) ↔ Ms ⊆ φ.models := by
+lemma forall_iff_subset_models {n} {φ : CNF n} {Ms} :
+    (∀ γ ∈ φ.clauses, Ms ⊆ γ.models) ↔ Ms ⊆ φ.models := by
   grind only [Set.subset_def, Clause.mem_models, models, Set.mem_ofPred_eq]
 
 lemma models_equiv_right {n} {φ : CNF n} {M M' : Model n} :
